@@ -393,11 +393,13 @@ export default class Office extends View {
       name: a.space_name, status: a.status, title: a.title || a.tab_name || a.space_name,
     }));
     const blockedNow = list.some((a) => a.status === "blocked");
+    // The call goes before the portrait: a small room has only two slots over it.
+    // `w`: how much wall each takes, px.
     const specials = [
-      (x) => D.incidentSign(x + 12, 16, winH, Math.floor((now - this.incident) / DAY), blockedNow),
-      (x) => D.portrait(x + 18, 10, winH + 6, star && (turns.get(star.address) ?? 0) > 0
-        ? { who: this.who[star.address], name: star.space_name } : null),
-      ...(remotes.length ? [(x) => D.videoWall(x + 4, 12, winH + 4, remotes)] : []),
+      { w: 120, draw: (x) => D.incidentSign(x + 12, 16, winH, Math.floor((now - this.incident) / DAY), blockedNow) },
+      ...(remotes.length ? [{ w: 170, draw: (x) => D.videoWall(x + 4, 12, winH + 4, remotes) }] : []),
+      { w: 120, draw: (x) => D.portrait(x + 18, 10, winH + 6, star && (turns.get(star.address) ?? 0) > 0
+        ? { who: this.who[star.address], name: star.space_name } : null) },
     ];
     const clockX = zoneX - A.w("clock-cat") - 16;
     const busy = [[g.doorX - 14, g.doorX + A.w("door") + (g.at.umbrellas == null ? 14 : A.w("umbrellas") + 6 * S + 14)], [clockX - 14, zoneX + 164]];
@@ -405,10 +407,19 @@ export default class Office extends View {
     const base = g.wallBase + 2 * S;
     let pictures = 0, windows = 0;
     for (let x = 16, k = 0, side = 0; x < W - 40;) {
-      const hit = busy.find(([a, b]) => x + 120 > a && x < b);
+      const special = k % 2 === 1 ? specials[0] : null;
+      const w = special?.w ?? 120;
+      const hit = busy.find(([a, b]) => x + w > a && x < b);
       if (hit) { x = hit[1]; continue; }
       const outside = x + 120 < g.start - 8 || x > g.end + 8;
       if (outside) {
+        // Specials that found no slot over the room go first on the right-hand wall.
+        if (x > g.end + 8 && specials.length && x + specials[0].w < W - 8) {
+          const left = specials.shift();
+          els.push(left.draw(x));
+          x += left.w + 16;
+          continue;
+        }
         // furniture, window, furniture, window…
         const name = side++ % 2 === 0 ? furniture[0] : null;
         if (name && (x + A.w(name) < g.start - 8 || x > g.end + 8) && x + A.w(name) < W - 8) {
@@ -420,18 +431,18 @@ export default class Office extends View {
         } else break;
         continue;
       }
-      if (x + 120 > W - 8) break;
-      if (k % 2 === 1 && specials.length) els.push(specials.shift()(x));
+      if (x + w > W - 8) break;
+      if (special) els.push(specials.shift().draw(x));
       else if (k % 5 === 4) {
         const pic = PICTURES[pictures++ % PICTURES.length];
         els.push(D.picture(x + 60 - A.w(pic[0]) / 2, 22, pic));
       } else els.push(D.windowPane(x, 18, 120, winH, s, weather, windows++));
-      const gap = x + 170;
+      const gap = x + w + 50;
       if (!busy.some(([a, b]) => gap + 30 > a && gap - 30 < b) && gap + 30 < g.end)
         els.push(D.hanging(HANGING[k % HANGING.length], gap - A.w(HANGING[k % HANGING.length]) / 2));
       k++;
       // Past the room's right edge the wall packs tight again.
-      x = x + 220 > g.end - 60 ? Math.max(x + 136, g.end + 12) : x + 220;
+      x = x + w + 100 > g.end - 60 ? Math.max(x + w + 16, g.end + 12) : x + w + 100;
     }
     els.push(D.door(g.doorX, g.wallBase, now < (this.doorUntil ?? 0)));
     if (g.at.umbrellas != null) els.push(D.against("umbrellas", g.at.umbrellas, base));

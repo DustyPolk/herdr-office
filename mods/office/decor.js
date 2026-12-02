@@ -142,7 +142,7 @@ export function videoWall(x, y, h, remotes) {
     return div().id(`call-${r.address}`).w(48).h(48).relative().overflow_hidden().rounded(6).bg("#cfe6f5")
       .border_2().border_color(ring[st] ?? ring.idle).cursor_pointer().tooltip(r.title)
       .on_click(() => run("pane.focus", { pane: r.pane }))
-      .child(div().absolute().left(0).top(0).w(44).h(60).child(face(r.who, 44, 1.5))
+      .child(div().absolute().left(0).top(0).w(44).h(60).child(face(r.who, 44, 1))
         .when(st === "working", (el) => el.loop("top", { from: 0, to: -2, period: 320 })))
       .when(st === "idle", (el) => el.child(div().absolute().left(0).top(0).size_full().bg("#2a2440").opacity(0.45))
         .child(div().absolute().right(3).top(1).text_size(8).font_bold().text_color("#e4dcff").frames(["z", "zZ", "zZz"], 900)))
@@ -154,11 +154,20 @@ export function videoWall(x, y, h, remotes) {
         .text_size(7).text_color("#ffffff").child(div().truncate().child(r.name)));
   };
   const machines = [...new Set(remotes.map((r) => r.machine))].join(", ");
+  // As many rows of 3 as the wall has room for; the most urgent first, the rest as "+N".
+  const urgency = { blocked: 0, done: 1, working: 2, idle: 3 };
+  const sorted = [...remotes].sort((a, b) => (urgency[a.status] ?? 3) - (urgency[b.status] ?? 3));
+  const fit = Math.max(1, Math.floor((h - 22 + 3) / 51)) * 3;
+  const shown = sorted.length > fit ? sorted.slice(0, fit - 1) : sorted;
+  const more = sorted.length - shown.length;
+  const extra = more > 0 ? [div().w(48).h(48).rounded(6).bg("#3b3350").border_2().border_color("#6b5d80")
+    .flex().items_center().justify_center().text_size(12).font_bold().text_color("#efe8ff")
+    .tooltip(sorted.slice(shown.length).map((r) => `${r.name}: ${r.status}`).join("\n")).child(`+${more}`)] : [];
   return div().absolute().left(x).top(y).p(4).bg("#4a3f5c").rounded(8).border_2().border_color("#6b5d80").flex().flex_col().gap(3)
     .child(div().flex().items_center().gap(4).max_w(48 * 3 + 6).text_size(8).font_bold()
       .child(div().size(5).flex_none().rounded_full().bg("#ff8a8a").loop("opacity", { from: 0.3, to: 1, period: 1200 }))
-      .child(div().truncate().text_color("#efe8ff").child(`REMOTE · ${machines}`)))
-    .child(div().flex().flex_wrap().gap(3).max_w(48 * 3 + 6).max_h(h - 22).overflow_hidden().children(remotes.slice(0, 6).map(tile)));
+      .child(div().truncate().text_color("#efe8ff").child(`REMOTE · ${machines} · ${remotes.length}`)))
+    .child(div().flex().flex_wrap().gap(3).max_w(48 * 3 + 6).max_h(h - 22).overflow_hidden().children([...shown.map(tile), ...extra]));
 }
 
 // The way in and out, on the back wall. Open while someone passes through.
