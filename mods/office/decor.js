@@ -133,9 +133,9 @@ export function portrait(x, y, h, who) {
       .child(div().max_w(90).truncate().text_size(8).child(who?.name ?? "vacant")));
 }
 
-// A call on the wall with everyone working from another machine: each tile shows how
-// they're doing, and clicking one goes to their terminal.
-export function videoWall(x, y, h, remotes) {
+// A call on the wall with everyone working in other spaces: each tile shows how they're
+// doing, and clicking one goes to their terminal.
+export function videoWall(x, y, h, calls) {
   const ring = { working: "#6aa9f0", blocked: "#f07a7a", done: "#7ad68f", idle: "#8a90a0" };
   const tile = (r) => {
     const st = r.status;
@@ -153,10 +153,9 @@ export function videoWall(x, y, h, remotes) {
       .child(div().absolute().left(0).bottom(0).w_full().h(10).bg("#3b3350cc").px(2).flex().items_center()
         .text_size(7).text_color("#ffffff").child(div().truncate().child(r.name)));
   };
-  const machines = [...new Set(remotes.map((r) => r.machine))].join(", ");
   // As many rows of 3 as the wall has room for; the most urgent first, the rest as "+N".
   const urgency = { blocked: 0, done: 1, working: 2, idle: 3 };
-  const sorted = [...remotes].sort((a, b) => (urgency[a.status] ?? 3) - (urgency[b.status] ?? 3));
+  const sorted = [...calls].sort((a, b) => (urgency[a.status] ?? 3) - (urgency[b.status] ?? 3));
   const fit = Math.max(1, Math.floor((h - 22 + 3) / 51)) * 3;
   const shown = sorted.length > fit ? sorted.slice(0, fit - 1) : sorted;
   const more = sorted.length - shown.length;
@@ -166,7 +165,7 @@ export function videoWall(x, y, h, remotes) {
   return div().absolute().left(x).top(y).p(4).bg("#4a3f5c").rounded(8).border_2().border_color("#6b5d80").flex().flex_col().gap(3)
     .child(div().flex().items_center().gap(4).max_w(48 * 3 + 6).text_size(8).font_bold()
       .child(div().size(5).flex_none().rounded_full().bg("#ff8a8a").loop("opacity", { from: 0.3, to: 1, period: 1200 }))
-      .child(div().truncate().text_color("#efe8ff").child(`REMOTE · ${machines} · ${remotes.length}`)))
+      .child(div().truncate().text_color("#efe8ff").child(`ELSEWHERE · ${calls.length}`)))
     .child(div().flex().flex_wrap().gap(3).max_w(48 * 3 + 6).max_h(h - 22).overflow_hidden().children([...shown.map(tile), ...extra]));
 }
 

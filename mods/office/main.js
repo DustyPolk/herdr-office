@@ -42,6 +42,10 @@ const INTERN_W = 30, INTERN_H = 44;
 const STATUS = { working: "#3d8be0", blocked: "#e05252", done: "#58c26b", idle: "#9aa0aa" };
 // The sidebar's space colors (mods/my-spaces), by stored name.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const spaceColor = (id) => {
+  const c = (shared("space.colors") ?? {})[id] ?? "ansi6";
+  return c.startsWith("#") ? c : MARK[c] ?? "#22a99a";
+};
 
 function sky(hour) {
   if (hour < 5 || hour >= 21) return { top: "#141c38", bottom: "#2a3766", stars: true };
@@ -73,7 +77,6 @@ function season(d) {
 
 const rotate = (list, n) => list.map((_, i) => list[(i + n) % list.length]);
 const clock = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-const remote = (address) => address.includes("/");
 // At a desk you sit and type unless there's news: done and blocked stand up.
 const sits = (status) => status !== "done" && status !== "blocked";
 const mugOf = (a) => {
@@ -94,7 +97,8 @@ function saveNumber(key, n) {
 export default class Office extends View {
   init(_props, cx) {
     this.size = { width: 1400, height: 250 };
-    this.desk = {}; // address -> desk index, kept while the agent lives
+    this.desk = {}; // address -> desk index in its space's office, kept while the agent lives
+    this.deskSpace = {}; // address -> the space that desk is in
     this.who = {}; // address -> which coworker they are, kept while the agent lives
     this.at = {}; // walker -> { spot, x, y, fromX, until, dur, face }
     this.seen = {}; // address -> what we knew last render: { status, who }
@@ -138,41 +142,48 @@ export default class Office extends View {
     });
   }
 
-  // Desks are handed out once, lowest free first, so nobody swaps seats. Agents that
-  // closed head for the door with a box.
-  seat(list, door, cx) {
+  // Each space is its own office. Desks are handed out per space, lowest free first, so
+  // nobody swaps seats. Agents that closed head for the door with a box, if their office
+  // is the one shown.
+  seat(list, shown, door, cx) {
     const live = new Set(list.map((a) => a.address));
     for (const k of Object.keys(this.desk)) {
       if (live.has(k)) continue;
       const at = this.at[k];
-      if (this.started && at && this.seen[k]) {
+      if (this.started && at && this.seen[k]?.space === shown) {
         this.leaving[k] = this.seen[k].who;
         this.walk(`leave:${k}`, "door", door.x, door.y, WALK_SPEED, cx, at);
       }
-      delete this.desk[k]; delete this.at[k]; delete this.idleSince[k]; delete this.blockedSince[k]; delete this.seen[k];
+      delete this.desk[k]; delete this.deskSpace[k]; delete this.at[k]; delete this.idleSince[k]; delete this.blockedSince[k]; delete this.seen[k];
     }
-    const taken = new Set(Object.values(this.desk));
+    for (const a of list) if (this.deskSpace[a.address] !== a.space) delete this.desk[a.address];
+    const taken = {};
+    for (const a of list) if (a.address in this.desk) (taken[a.space] ??= new Set()).add(this.desk[a.address]);
     for (const a of list) {
       if (a.address in this.desk) continue;
+      const used = (taken[a.space] ??= new Set());
       let i = 0;
-      while (taken.has(i)) i++;
+      while (used.has(i)) i++;
       this.desk[a.address] = i;
-      taken.add(i);
+      this.deskSpace[a.address] = a.space;
+      used.add(i);
     }
   }
 
   // Who each agent is: picked from the cast by their terminal address, moving on to the
-  // next coworker when that one is already in today.
+  // next coworker when that one already works in the same office.
   cast(list) {
     const live = new Set(list.map((a) => a.address));
     for (const k of Object.keys(this.who)) if (!live.has(k)) delete this.who[k];
-    const taken = new Set(Object.values(this.who));
+    const taken = {};
+    for (const a of list) if (this.who[a.address]) (taken[a.space] ??= new Set()).add(this.who[a.address]);
     for (const a of list) {
       if (this.who[a.address]) continue;
+      const used = (taken[a.space] ??= new Set());
       let i = A.hashOf(a.address) % A.CAST.length;
-      for (let n = 0; n < A.CAST.length && taken.has(A.CAST[i]); n++) i = (i + 1) % A.CAST.length;
+      for (let n = 0; n < A.CAST.length && used.has(A.CAST[i]); n++) i = (i + 1) % A.CAST.length;
       this.who[a.address] = A.CAST[i];
-      taken.add(A.CAST[i]);
+      used.add(A.CAST[i]);
     }
   }
 
@@ -187,7 +198,7 @@ export default class Office extends View {
       if (a.status !== "blocked") delete this.blockedSince[a.address];
       else this.blockedSince[a.address] ??= was === "blocked" || !was ? (changed[a.tab] ?? now) : now;
       if (this.started && a.status === "done" && was && was !== "done") this.finishes.push(now);
-      this.seen[a.address] = { status: a.status, who: this.who[a.address] };
+      this.seen[a.address] = { status: a.status, who: this.who[a.address], space: a.space };
     }
     this.finishes = this.finishes.filter((t) => now - t < PARTY_WINDOW);
     if (!this.party && this.finishes.length >= PARTY_FINISHES) {
@@ -267,17 +278,24 @@ export default class Office extends View {
   render(cx) {
     const { width: W, height: H } = this.size;
     const list = agents();
-    // Agents on other machines are working from home: they're on the video call, not in a chair.
-    const here = list.filter((a) => !remote(a.address));
+    const shown = spaces().find((s) => s.active)?.id ?? null;
+    // One office per space: the shown space's agents are in, everyone else is on the call.
+    // All of them are tracked, so timers and seats survive switching spaces.
+    const here = list.filter((a) => a.space === shown);
     const all = terminals();
     const now = Date.now();
     setAgentOrder(list.map((a) => a.address));
+    // A new office appears as it is: nobody walks in or out because you switched spaces.
+    const switched = this.started && this.shownSpace !== shown;
+    this.shownSpace = shown;
+    if (switched) { this.at = {}; this.leaving = {}; this.kids = {}; this.grads = {}; this.hovered = null; }
 
     // Whole sprite pixels where the strip allows: 2px each by default, 3px when it's tall.
     A.setScale(H < 210 ? 3 : H < 330 ? 4 : 6);
-    const deskCount = Math.max(MIN_DESKS, here.length, ...Object.values(this.desk).map((i) => i + 1));
+    const deskCount = Math.max(MIN_DESKS, here.length,
+      ...here.filter((a) => this.deskSpace[a.address] === shown).map((a) => this.desk[a.address] + 1));
     const g = (this.g = this.geometry(W, H, deskCount));
-    this.seat(here, g.door, cx);
+    this.seat(list, shown, g.door, cx);
     this.cast(list);
     this.track(list, now, cx);
     const S = g.S;
@@ -319,7 +337,7 @@ export default class Office extends View {
     const alarmed = here.filter((a) => a.status === "blocked" && now - (this.blockedSince[a.address] ?? now) > ALARM_AFTER);
     const people = here.map((a) => {
       const p = place[a.address];
-      const start = this.started ? g.door : null;
+      const start = this.started && !switched ? g.door : null;
       const at = this.walk(a.address, p.spot, p.x, p.y, WALK_SPEED, cx, start);
       const seated = at.spot === "desk" && now >= at.until;
       return {
@@ -350,10 +368,10 @@ export default class Office extends View {
     return div().id("office").size_full().relative().overflow_hidden().bg("#f8ecdb")
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .children([
-        ...this.room(W, H, g, sky(hour), list, all, now, when),
+        ...this.room(W, H, g, sky(hour), list, here, all, now, when),
         ...row(true),
         ...row(false),
-        ...this.lounge(g, pizzaHere, when),
+        ...this.lounge(g, pizzaHere, when, spaceColor(shown)),
         ...here.flatMap((a) => this.interns(a, descendants(all, a.address), g)),
         ...this.graduates(g, now, cx),
         ...people.filter((p) => !p.seated).sort((a, b) => a.y - b.y).map((p) => p.el),
@@ -363,16 +381,17 @@ export default class Office extends View {
         ...(dark ? this.night(W, H, g, byDesk, deskCount, when) : []),
         ...(alarmed.length ? D.alarm(W, H, g.deskPos(this.desk[alarmed[0].address]).x + (A.DESK.x + 30) * S) : []),
         ...(hovered && this.at[hovered.address] ? [this.thought(hovered, this.at[hovered.address], g)] : []),
-        ...(list.length ? [] : [this.sign(W, g)]),
+        ...(here.length ? [] : [this.sign(W, g, list.length > 0)]),
       ]);
   }
 
-  room(W, H, g, s, list, all, now, when) {
+  room(W, H, g, s, list, here, all, now, when) {
     const { P, S, wallBottom, zoneX } = g;
     const rail = wallBottom - 9 * P;
     const els = [
       div().absolute().left(0).top(rail).w(W).h(9 * P).bg("#f0dcc2"),
-      div().absolute().left(0).top(rail - 3).w(W).h(3).bg("#e0c7a6"),
+      // The trim along the wainscot is the space's color, so you know whose office it is.
+      div().absolute().left(0).top(rail - 4).w(W).h(4).bg(spaceColor(this.shownSpace)),
       div().absolute().left(0).top(wallBottom - 4).w(W).h(4).bg("#b8906e"),
       div().absolute().left(0).top(wallBottom).w(W).h(H - wallBottom).bg("#dcae7e"),
     ];
@@ -381,23 +400,23 @@ export default class Office extends View {
     for (let i = 0, y = wallBottom; y < H; i++, y += 14)
       for (let x = (i % 2) * 60 + 20; x < W; x += 120) els.push(div().absolute().left(x).top(y).w(1).h(13).bg("#cb9c6c"));
 
-    // Along the wall. Over the room: windows and pictures, with the incident sign,
-    // Employee of the Month and the remote call in the first odd spots, and plants hanging
-    // between. Either side of the room, where the strip is wide: furniture and more windows.
+    // Along the wall. Over the room: windows and pictures, with the incident sign, the call
+    // with the other spaces and Employee of the Month in the first odd spots, and plants
+    // hanging between. Either side of the room, where the strip is wide: furniture and more windows.
     const winH = Math.max(36, Math.min(96, rail - 44));
     const weather = this.weather ?? (when === "winter" ? "snow" : null);
     const turns = new Map(all.map((t) => [t.address, t.turn ?? 0]));
-    const star = [...list].sort((a, b) => (turns.get(b.address) ?? 0) - (turns.get(a.address) ?? 0))[0];
-    const remotes = list.filter((a) => remote(a.address)).map((a) => ({
-      address: a.address, pane: a.pane, who: this.who[a.address], machine: a.address.split("/")[0],
-      name: a.space_name, status: a.status, title: a.title || a.tab_name || a.space_name,
+    const star = [...here].sort((a, b) => (turns.get(b.address) ?? 0) - (turns.get(a.address) ?? 0))[0];
+    const calls = list.filter((a) => a.space !== this.shownSpace).map((a) => ({
+      address: a.address, pane: a.pane, who: this.who[a.address],
+      name: a.space_name, status: a.status, title: `${a.space_name} · ${a.title || a.tab_name}`,
     }));
     const blockedNow = list.some((a) => a.status === "blocked");
     // The call goes before the portrait: a small room has only two slots over it.
     // `w`: how much wall each takes, px.
     const specials = [
       { w: 120, draw: (x) => D.incidentSign(x + 12, 16, winH, Math.floor((now - this.incident) / DAY), blockedNow) },
-      ...(remotes.length ? [{ w: 170, draw: (x) => D.videoWall(x + 4, 12, winH + 4, remotes) }] : []),
+      ...(calls.length ? [{ w: 170, draw: (x) => D.videoWall(x + 4, 12, winH + 4, calls) }] : []),
       { w: 120, draw: (x) => D.portrait(x + 18, 10, winH + 6, star && (turns.get(star.address) ?? 0) > 0
         ? { who: this.who[star.address], name: star.space_name } : null) },
     ];
@@ -448,7 +467,8 @@ export default class Office extends View {
     if (g.at.umbrellas != null) els.push(D.against("umbrellas", g.at.umbrellas, base));
     els.push(D.clock(clockX, 16, clock(this.now)));
     const count = (st) => list.filter((a) => a.status === st).length;
-    const napping = list.filter((a) => this.at[a.address]?.spot === "couch").length;
+    // The board counts every space; anyone idle long enough to nap counts as napping.
+    const napping = list.filter((a) => a.status === "idle" && now - (this.idleSince[a.address] ?? now) > NAP_AFTER).length;
     const interns = list.reduce((n, a) => n + descendants(all, a.address).length, 0);
     els.push(D.whiteboard(zoneX, 14, [
       ["#4a90e0", `WORKING  ${count("working")}`],
@@ -469,11 +489,14 @@ export default class Office extends View {
   }
 
   // The kitchen and the couch corner, the plants, and whatever the season brought.
-  lounge(g, pizzaHere, when) {
+  lounge(g, pizzaHere, when, color) {
     const { S, at } = g;
     const f = g.floorY;
+    const rugX = g.coolerX + A.w("cooler") / 2 - A.w("rug") / 2;
     const els = [
-      A.still("rug", g.coolerX + A.w("cooler") / 2 - A.w("rug") / 2, f + 10 * S),
+      A.still("rug", rugX, f + 10 * S),
+      // The rug takes the space's color.
+      div().absolute().left(rugX).top(f + 10 * S - A.h("rug")).w(A.w("rug")).h(A.h("rug")).rounded_full().bg(color).opacity(0.55),
       A.still("counter", at.counter, f),
       ...(pizzaHere ? [A.still("pizza-open", at.counter + 15 * S, f - 26 * S)] : []),
       A.still("cooler", at.cooler, f),
@@ -489,9 +512,10 @@ export default class Office extends View {
     return els;
   }
 
-  sign(W, g) {
-    return div().absolute().left(W / 2 - 140).top(g.wallBottom - 34).w(280).py(4).rounded(8).bg("#5b4a5e99")
-      .text_size(11).text_color("#fffaf0").flex().justify_center().child("Nobody's in yet. Start an agent and they'll show up.");
+  sign(W, g, elsewhere) {
+    return div().absolute().left(W / 2 - 160).top(g.wallBottom - 34).w(320).py(4).rounded(8).bg("#5b4a5e99")
+      .text_size(11).text_color("#fffaf0").flex().justify_center()
+      .child(elsewhere ? "Nobody works in this space. The others are on the call." : "Nobody's in yet. Start an agent and they'll show up.");
   }
 
   // The chair at a desk.
@@ -577,9 +601,7 @@ export default class Office extends View {
 
   spaceTile(id) {
     const icon = (shared("space.icons") ?? {})[id];
-    const c = (shared("space.colors") ?? {})[id] ?? "ansi6";
-    const fill = c.startsWith("#") ? c : MARK[c] ?? "#22a99a";
-    return div().size(12).flex_none().rounded(3).bg(fill).flex().items_center().justify_center().text_size(8).text_color("#ffffff")
+    return div().size(12).flex_none().rounded(3).bg(spaceColor(id)).flex().items_center().justify_center().text_size(8).text_color("#ffffff")
       .when(Boolean(icon?.svg), (el) => el.child(svg(icon.svg).size(8)))
       .when(Boolean(icon?.text), (el) => el.child(icon.text));
   }
@@ -590,7 +612,6 @@ export default class Office extends View {
       .bg(focused ? "#fff6dd" : "#5b4a5e99").text_size(10).text_color(focused ? "#5b4a5e" : "#fffaf0")
       .child(div().size(6).flex_none().rounded_full().bg(STATUS[a.status] ?? STATUS.idle))
       .child(this.spaceTile(a.space))
-      .when(remote(a.address), (el) => el.child(div().flex_none().text_size(9).text_color("#fffaf0").child("🎧")))
       .child(div().truncate().child(a.space_name + (a.tab_name ? ` · ${a.tab_name}` : "")));
   }
 

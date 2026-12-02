@@ -1,6 +1,6 @@
 # Office
 
-A cozy pixel-art office strip above your terminals where every coding agent is a little chibi coworker. Working agents type at their desks. Idle ones wander to the water cooler to chat, and nap on the couch if they stay idle. Blocked agents wave for help. Finished ones cheer in confetti until you look. Sub-agents are tiny animals in neckties. A cat lives there too. Click anyone to jump to their terminal.
+A cozy pixel-art office strip above your terminals where every coding agent is a little chibi coworker. Each space is its own office: switch spaces and you're in that space's office, with everyone else on a video call. Working agents type at their desks. Idle ones wander to the water cooler to chat, and nap on the couch if they stay idle. Blocked agents wave for help. Finished ones cheer in confetti until you look. Sub-agents are tiny animals in neckties. A cat lives there too. Click anyone to jump to their terminal.
 
 ![Office](preview.png)
 
@@ -17,21 +17,21 @@ On the left is Herdr's sidebar, with the spaces list only. The agents list is go
 
 The office is drawn with pixel-art sprites: soft pastel furniture with dark outlines, chibi coworkers, a cat. One art unit is `P` px and one sprite pixel is half a unit: `P` is 3 below 210px of strip height, 4 up to 330px and 6 above, so a sprite pixel is a whole 2px or 3px on screen except in the shortest strip. The floor line sits 30px above the strip's bottom edge.
 
-- **Wall.** Cream `#f8ecdb`, with a wainscot band `#f0dcc2` 9 units tall (thin slats every 28px) and a baseboard `#b8906e`. Along it run, left to right over the room:
+- **Wall.** Cream `#f8ecdb`, with a wainscot band `#f0dcc2` 9 units tall (thin slats every 28px) topped by a 4px trim in the shown space's color, and a baseboard `#b8906e`. Along it run, left to right over the room:
   - windows 120px wide with white trim, pastel curtains and a potted flower on the sill
   - a framed picture every fifth slot; half of them have a brass plate ("SHIP IT" under the sailboat, "LGTM" under the rocket, "BE KIND TO YOUR AGENTS" under the heart, "push --force? no." under the rubber duck)
   - plants hanging from the ceiling between the slots
   - a yellow **DAYS SINCE LAST INCIDENT** sign
-  - an **EMPLOYEE OF THE MONTH** portrait in a gold frame
-  - a **REMOTE** video-call screen (only when agents run on another machine)
+  - an **EMPLOYEE OF THE MONTH** portrait in a gold frame, for this space
+  - an **ELSEWHERE** video-call screen (only when other spaces have agents)
   - a cat-shaped wall clock showing the real time
-  - a whiteboard counting WORKING, DONE, BLOCKED and ON BREAK, plus NAPPING, INTERNS and PIZZA!! when they apply
+  - a whiteboard counting WORKING, DONE, BLOCKED and ON BREAK across every space, plus NAPPING, INTERNS and PIZZA!! when they apply
 - **Floor.** Wood `#dcae7e` with plank lines `#cb9c6c`. A robot vacuum does slow laps along the baseboard behind the desks.
 - **Room layout**, left to right and centered in the strip:
   - a wooden **door** with a porthole under a green EXIT sign, and an umbrella stand
   - a fiddle-leaf fig
   - a row of **desks**, 48 units apart, each with its chair on the left
-  - the kitchen: a counter with a steaming coffee machine, mugs and donuts; a water cooler on a round pink rug; a lavender couch
+  - the kitchen: a counter with a steaming coffee machine, mugs and donuts; a water cooler on a round rug tinted with the space's color; a lavender couch
   - a floor lamp, a cat tree with a food bowl and a ball of yarn, and a monstera with a face on its pot
 
   When the strip is too narrow, the umbrella stand, the lamp and the cat tree go, in that order. When it's wider than the room, the wall on either side fills with furniture and more windows, alternating: a bookshelf, a fish tank, a claw machine, a vending machine, a fridge, an arcade cabinet and so on.
@@ -40,7 +40,8 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
   - a keyboard, and a mug with a face, colored by the agent's program: Claude `#d97757`, Codex `#e8e8e8`, Gemini `#4f86f7`, Cursor `#4a4a55`, OpenCode `#58b368`, Amp `#9b6bdc`
   - a yellow sticky note on the desk front with the pane's git branch
   - a nameplate below with a status dot, the space's color tile, and "space · tab"
-- **People.** Eight coworkers: Berry, Biscuit, Jazz, Kuma, Mochi, Plum, Pops and Ribbit. Each agent is one of them, picked by its terminal address; when that coworker is already in, it gets the next one who isn't.
+- **Offices.** The office is the shown space's (`spaces()[i].active`). Its agents, on this machine or another, are at the desks; desks are numbered per space. Switching spaces shows the new office as it stands: nobody walks in or out because you switched. A space with no agents shows "Nobody works in this space. The others are on the call."
+- **People.** Eight coworkers: Berry, Biscuit, Jazz, Kuma, Mochi, Plum, Pops and Ribbit. Each agent is one of them, picked by its terminal address; when that coworker already works in the same space, it gets the next one who isn't.
 - **The window sky** follows the hour: dawn, day, sunset, and night with stars and a moon.
 
 ## How it behaves
@@ -52,9 +53,9 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
   - **Fire alarm.** After 5 minutes blocked, a red siren flashes over that desk, the whole room pulses red, and the agent bounces, yelling "HELP!!".
 - **done.** Stands up and jumps with both arms up and a ✓ bubble. The screen turns green, the desk bell wiggles with "ding!", and confetti falls over the desk until you look. Then the agent turns idle and walks to the cooler.
 - **Walking.** Walkers slide between spots at 0.16 px/ms with a walk cycle, facing the way they move. They walk in front of the furniture and settle into their chair when they arrive.
-- **Arrivals and departures.** A new agent walks in through the door to its desk. A closed agent walks out carrying a cardboard box with a plant in it. The door shows open while someone passes through.
+- **Arrivals and departures.** A new agent walks in through the door to its desk. A closed agent walks out carrying a cardboard box with a plant in it, if its office is the one shown. The door shows open while someone passes through.
 - **Interns.** Sub-agents (terminals an agent started with `hc run`) are small animals in neckties: a chick, a hedgehog, a red panda, 49 kinds in all, picked by terminal address. They sit on stools in front of their parent's desk, bobbing over a laptop while working. Up to 3 show, then "+N". A finished intern puts on a graduation cap, bows with "🎓 thx!", and hops out the door. Clicking an intern peeks at its terminal.
-- **Remote agents.** Agents whose address has a machine prefix (`devbox/t3`) never come into the office. They appear as faces on the REMOTE video call:
+- **Other spaces.** Agents in every other space appear as faces on the ELSEWHERE video call, labelled with their space:
   - blue border and head bob while working
   - red flashing "!" when blocked
   - green ✓ when done
@@ -113,8 +114,8 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
 - Walks need stable element ids (`person-<address>`, `cat`, `courier`) so `transition` animates between renders.
 - Herdr only draws while its window is visible, so `herdr-app shot` returns the last frame when the window is hidden, however many times the mod has reloaded since.
 - When the mod reloads, everyone already present appears in place instead of walking in, and nap and alarm timers restart from each tab's `changed_at`.
-- Remote agents are detected by a `/` in their address. Their sub-agents aren't drawn.
-- Wall slots over the room are few when only a couple of agents are local: the REMOTE call takes the first odd slot after the incident sign, and whatever doesn't fit over the room goes on the right-hand wall. The call is wider than a window (170px), so slots are sized to what goes in them.
+- Every agent is tracked on every render, whichever space is shown; only drawing is per space. If the office forgot agents outside the shown space, switching would send them out with a box and restart their nap and alarm timers. On a switch, walker positions are dropped so the new office appears in place.
+- Wall slots over the room are few when the space has only a couple of agents: the call takes the first odd slot after the incident sign, and whatever doesn't fit over the room goes on the right-hand wall. The call is wider than a window (170px), so slots are sized to what goes in them.
 - An image sized to a fractional pixel (a 27px sprite at 1.5x) isn't drawn at all. Keep sprite scales whole.
 - The back row partly overlaps the front row, and back-row nameplates sit above the monitors.
 - Asking for a sitting animation in words gets a standing character with its arms out. The seated `type` clip is a posed one instead: PixelLab's `sit_seat` skeleton move with the hands placed forward on top, and the loop is its last frames, after the sitting down.
@@ -130,6 +131,6 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
 - A finished agent jumps in confetti with "ding!" until its terminal is viewed.
 - Running `hc run --bg -- sleep 20` from an agent's terminal puts a small animal on a stool in front of its desk. When it exits, the intern bows "🎓 thx!" in a graduation cap and hops out the door, which opens.
 - Starting a new agent shows it walking in from the door. Closing one shows it leaving with a box.
-- An agent on another machine appears only on the REMOTE call, with a border matching its status.
+- Switching spaces shows that space's agents at desks, in place, with the trim and rug in its color; agents in other spaces show on the ELSEWHERE call with a border matching their status.
 - Hovering a person shows their terminal title in a thought cloud.
 - `ctrl-shift-i` hides and shows the strip.

@@ -1,6 +1,6 @@
 # Office for Herdr
 
-A [Herdr](https://herdr.dev) layout with a cozy pixel-art office above your terminals. Every coding agent is a chibi coworker. They type at their desks while working, sip water at the cooler when idle, nap on the couch, wave for help when blocked, and cheer in confetti when done. Sub-agents show up as tiny animal interns in neckties, remote agents join by video call, and a cat naps on empty desks.
+A [Herdr](https://herdr.dev) layout with a cozy pixel-art office above your terminals. Every coding agent is a chibi coworker. They type at their desks while working, sip water at the cooler when idle, nap on the couch, wave for help when blocked, and cheer in confetti when done. Each space is its own office, and agents in other spaces join by video call. Sub-agents show up as tiny animal interns in neckties, and a cat naps on empty desks.
 
 ![Office](preview.png)
 
