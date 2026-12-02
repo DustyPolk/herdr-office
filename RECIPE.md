@@ -60,7 +60,7 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
   - green ✓ when done
   - dimmed with "zZz" when idle
 
-  Clicking a tile goes to their terminal.
+  Clicking a tile goes to their terminal. The most urgent show first (blocked, done, working, idle); when there are more than the screen fits, the last tile is "+N" with the rest in its tooltip. The header counts them all.
 - **Overtime.** After 30 minutes of nonstop work, sweat drops fall from the head. After an hour, more mugs pile up on the desk.
 - **Hover.** Hovering a person shows a 💭 thought cloud with their terminal title.
 - **Click.** Clicking a person or their desk focuses their pane. The focused agent's nameplate turns cream.
@@ -114,6 +114,8 @@ The office is drawn with pixel-art sprites: soft pastel furniture with dark outl
 - Herdr only draws while its window is visible, so `herdr-app shot` returns the last frame when the window is hidden, however many times the mod has reloaded since.
 - When the mod reloads, everyone already present appears in place instead of walking in, and nap and alarm timers restart from each tab's `changed_at`.
 - Remote agents are detected by a `/` in their address. Their sub-agents aren't drawn.
+- Wall slots over the room are few when only a couple of agents are local: the REMOTE call takes the first odd slot after the incident sign, and whatever doesn't fit over the room goes on the right-hand wall. The call is wider than a window (170px), so slots are sized to what goes in them.
+- An image sized to a fractional pixel (a 27px sprite at 1.5x) isn't drawn at all. Keep sprite scales whole.
 - The back row partly overlaps the front row, and back-row nameplates sit above the monitors.
 - Asking for a sitting animation in words gets a standing character with its arms out. The seated `type` clip is a posed one instead: PixelLab's `sit_seat` skeleton move with the hands placed forward on top, and the loop is its last frames, after the sitting down.
 - A coworker's sprites must all be the same scale. PixelLab's template walk drew a 48px character about 17% smaller than its custom animations did, so every clip here is a custom one.
